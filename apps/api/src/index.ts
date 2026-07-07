@@ -32,6 +32,33 @@ const app = express()
 const port = Number(process.env.PORT ?? 4100)
 
 /**
+ * 自动检测服务器公网 IP 地址
+ * 通过访问外部服务获取当前服务器的公网 IP，作为 PUBLIC_BASE_URL 的 fallback
+ * @returns 公网 IP 地址，如果检测失败则返回 localhost
+ */
+async function detectServerIp(): Promise<string> {
+  try {
+    const response = await fetch('https://api.ipify.org?format=json')
+    const data = await response.json()
+    return data.ip || 'localhost'
+  } catch {
+    try {
+      const response = await fetch('https://icanhazip.com')
+      const ip = await response.text()
+      return ip.trim() || 'localhost'
+    } catch {
+      return 'localhost'
+    }
+  }
+}
+
+let serverIp: string = 'localhost'
+
+async function initializeServerIp() {
+  serverIp = await detectServerIp()
+}
+
+/**
  * 配置中间件：CORS、JSON 解析、静态资源托管（映射）
  */
 app.use(cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173' }))
@@ -398,7 +425,7 @@ app.post('/api/projects/:projectId/versions/:versionId/deploy', async (req, res,
     if (!version || !project) return res.status(404).json({ message: '版本不存在或无权访问' })
 
     // 部署适配器占位：先返回可访问预览地址，后续替换为 Vercel/Pages API
-    const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://localhost:${port}`
+    const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://${serverIp}:${port}`
     const url = `${baseUrl}/api/projects/${project.id}/versions/${version.id}/preview`
     await updateDeploymentUrl(userId, project.id, version.id, url)
     res.json({ url, provider: 'local-preview' })
@@ -418,9 +445,17 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 /**
  * 启动服务器
  */
-app.listen(port, () => {
-  console.log(`API listening on http://localhost:${port}`)
-})
+async function startServer() {
+  await initializeServerIp()
+  app.listen(port, () => {
+    console.log(`API listening on http://${serverIp}:${port}`)
+    if (serverIp !== 'localhost') {
+      console.log(`Public access URL: http://${serverIp}:${port}`)
+    }
+  })
+}
+
+void startServer()
 
 /**
  * 准备流式响应的 HTTP 头

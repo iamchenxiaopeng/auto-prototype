@@ -64,8 +64,98 @@ export async function* streamRepairDraftById(userId: string, draftId: string): A
  */
 function repairDraft(draft: PrototypeDraft): PrototypeDraft {
   const profile = draft.styleSnapshot ?? getStyleProfile(draft.styleProfileId)
-  const styled = finalizeStyleProfile(draft.files, profile, { mapColors: false, mapRadius: false })
+  let files = draft.files
+  files = repairMissingResourceRefs(files)
+  files = repairRuntimeDependencies(files)
+  const styled = finalizeStyleProfile(files, profile, { mapColors: true, mapRadius: true })
   return { ...draft, ...styled }
+}
+
+/**
+ * 修复缺失的资源引用
+ * 如果 HTML 中引用了不存在的 CSS/JS 文件，创建对应的空文件
+ * @param files 文件列表
+ * @returns 修复后的文件列表
+ */
+function repairMissingResourceRefs(files: GeneratedFile[]): GeneratedFile[] {
+  const fileSet = new Set(files.map((file) => file.path))
+  const html = files.find((file) => file.path === 'index.html')?.content ?? ''
+  const refs = [...html.matchAll(/\b(?:src|href)=["']([^"']+)["']/gi)].map((match) => match[1])
+  const missing = refs.filter((ref) => isLocalRef(ref) && !fileSet.has(ref.replace(/^\.\//, '')) && (ref.endsWith('.css') || ref.endsWith('.js')))
+  
+  const newFiles: GeneratedFile[] = [...files]
+  for (const ref of missing) {
+    const path = ref.replace(/^\.\//, '')
+    if (!fileSet.has(path)) {
+      const content = path.endsWith('.css') ? '' : '// Auto-generated to fix missing resource reference\n'
+      newFiles.push({ path, content })
+      fileSet.add(path)
+    }
+  }
+  return newFiles
+}
+
+/**
+ * 修复运行时依赖
+ * 确保 HTML 中包含必要的 Vue、Element Plus、ECharts 等运行时资源引用
+ * @param files 文件列表
+ * @returns 修复后的文件列表
+ */
+function repairRuntimeDependencies(files: GeneratedFile[]): GeneratedFile[] {
+  let html = files.find((file) => file.path === 'index.html')?.content ?? ''
+  const content = files.map((file) => file.content).join('\n')
+  
+  if (/<el-[a-z-]/i.test(html) && !html.includes('/vendor/element-plus/index.css')) {
+    html = insertBeforeHeadEnd(html, '<link rel="stylesheet" href="/vendor/element-plus/index.css">')
+  }
+  if (hasVueSyntax(html) && !html.includes('/vendor/vue/vue.global.prod.js')) {
+    html = insertBeforeHeadEnd(html, '<script src="/vendor/vue/vue.global.prod.js"></script>')
+  }
+  if (/<el-[a-z-]/i.test(html) && !html.includes('/vendor/element-plus/index.full.min.js')) {
+    html = insertBeforeHeadEnd(html, '<script src="/vendor/element-plus/index.full.min.js"></script>')
+  }
+  if (/\becharts\./i.test(content) && !html.includes('/vendor/echarts/echarts.min.js')) {
+    html = insertBeforeHeadEnd(html, '<script src="/vendor/echarts/echarts.min.js"></script>')
+  }
+  
+  if (/<el-[a-z-]/i.test(html) && !/app\.use\s*\(\s*ElementPlus\s*\)/.test(content)) {
+    const mountMatch = html.match(/app\.mount\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/)
+    if (mountMatch) {
+      const mountCode = `app.use(ElementPlus)\n${mountMatch[0]}`
+      html = html.replace(mountMatch[0], mountCode)
+    }
+  }
+  
+  return files.map((file) => file.path === 'index.html' ? { ...file, content: html } : file)
+}
+
+/**
+ * 判断引用是否为本地引用
+ * @param ref 引用路径
+ * @returns 是否为本地引用
+ */
+function isLocalRef(ref: string) {
+  return !/^(https?:|data:|mailto:|tel:|#|javascript:)/i.test(ref)
+}
+
+/**
+ * 判断 HTML 是否包含 Vue 模板语法
+ * @param html HTML 内容
+ * @returns 是否包含 Vue 语法
+ */
+function hasVueSyntax(html: string) {
+  const template = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '')
+  return /\bv-(?:if|for|model|bind|on|show|html|text)\b|(?:\s|<)[@:][\w-]+=|\{\{[\s\S]+?\}\}/.test(template)
+}
+
+/**
+ * 在 HTML 的 </head> 标签前插入内容
+ * @param html HTML 内容
+ * @param tag 要插入的标签
+ * @returns 更新后的 HTML
+ */
+function insertBeforeHeadEnd(html: string, tag: string) {
+  return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${tag}\n</head>`) : `${tag}\n${html}`
 }
 
 /**

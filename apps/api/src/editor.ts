@@ -224,9 +224,16 @@ function buildPatchMessages(input: EditInput, plan: EditPlan, targetPath: string
  */
 function normalizeEditPlan(plan: EditPlan, files: GeneratedFile[], prompt: string): EditPlan {
   const existingPaths = new Set(files.map((file) => file.path))
-  const filesToEdit = ensureStyleEditForNewUi(plan.filesToEdit, existingPaths, prompt)
+  let filesToEdit = ensureStyleEditForNewUi(plan.filesToEdit, existingPaths, prompt)
     .map((file) => ({ ...file, path: file.path.replaceAll('\\', '/') }))
     .filter((file) => existingPaths.has(file.path))
+
+  if (filesToEdit.some((file) => file.path === 'index.html')) {
+    const cssFiles = files.filter((file) => file.path.endsWith('.css')).map((file) => ({ path: file.path, reason: 'HTML 修改可能影响样式引用' }))
+    const jsFiles = files.filter((file) => file.path.endsWith('.js')).map((file) => ({ path: file.path, reason: 'HTML 修改可能影响脚本引用' }))
+    const existingEdits = new Set(filesToEdit.map((file) => file.path))
+    filesToEdit = [...filesToEdit, ...cssFiles.filter((file) => !existingEdits.has(file.path)), ...jsFiles.filter((file) => !existingEdits.has(file.path))]
+  }
 
   if (filesToEdit.length) return { ...plan, filesToEdit }
   return { ...plan, filesToEdit: [{ path: files[0]?.path ?? 'index.html', reason: '未能定位文件，回退编辑主文件' }] }
