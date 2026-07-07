@@ -464,3 +464,140 @@ sudo systemctl stop nginx
 ├── .logs/                 # 日志目录
 └── backups/               # 备份目录
 ```
+
+---
+
+## 十二、Docker 一键部署（推荐）
+
+### 12.1 前置条件
+
+服务器需安装 Docker 和 Docker Compose：
+
+```bash
+# 安装 Docker
+curl -fsSL https://get.docker.com | sh
+
+# 安装 Docker Compose
+sudo apt install -y docker-compose-plugin
+
+# 验证安装
+docker --version
+docker compose version
+```
+
+### 12.2 一键部署步骤
+
+```bash
+# 1. 克隆项目
+git clone <your-repo-url> .
+cd auto-prototype
+
+# 2. 复制环境变量模板
+cp apps/api/.env.docker apps/api/.env
+
+# 3. 编辑环境变量（必须修改 OPENAI_API_KEY）
+nano apps/api/.env
+
+# 4. 一键启动所有服务
+docker compose up -d
+```
+
+### 12.3 验证部署
+
+```bash
+# 查看容器状态
+docker compose ps
+
+# 查看日志
+docker compose logs -f
+
+# 访问应用
+curl http://localhost
+```
+
+### 12.4 Docker 架构
+
+```
+┌─────────────────────────────────────────────────────┐
+│                  Docker 网络                        │
+│                                                     │
+│  ┌──────────────┐        ┌────────────────────────┐ │
+│  │    Nginx     │        │       API              │ │
+│  │  (Port 80)   │◄──────│     (Port 4100)        │ │
+│  │              │        │                        │ │
+│  │ 静态文件服务  │        │  Node.js + node_modules│ │
+│  │ /api → API   │        │  data/ (Docker Volume) │ │
+│  └──────────────┘        └────────────────────────┘ │
+└─────────────────────────────────────────────────────┘
+```
+
+### 12.5 常用 Docker 命令
+
+```bash
+# 启动服务
+docker compose up -d
+
+# 停止服务
+docker compose down
+
+# 重启服务
+docker compose restart
+
+# 查看日志
+docker compose logs -f
+docker compose logs -f api
+
+# 重新构建并启动
+docker compose up -d --build
+
+# 查看容器状态
+docker compose ps
+
+# 进入 API 容器
+docker compose exec api bash
+
+# 查看数据卷
+docker volume ls
+docker volume inspect auto-prototype_auto-prototype-data
+```
+
+### 12.6 Docker 配置文件说明
+
+| 文件 | 用途 |
+|------|------|
+| `docker-compose.yml` | Docker Compose 编排文件，定义 API 和 Nginx 服务 |
+| `apps/api/Dockerfile` | API 服务的 Docker 构建文件（多阶段构建） |
+| `apps/api/nginx.conf` | Nginx 容器配置文件 |
+| `apps/api/.env.docker` | Docker 环境变量模板 |
+| `.dockerignore` | Docker 构建时忽略的文件 |
+
+### 12.7 数据持久化
+
+Docker 使用命名卷 `auto-prototype-data` 持久化数据，数据存储在：
+
+```
+/var/lib/docker/volumes/auto-prototype_auto-prototype-data/_data
+```
+
+### 12.8 更新部署
+
+```bash
+# 拉取最新代码
+git pull origin main
+
+# 重新构建并启动
+docker compose up -d --build
+```
+
+### 12.9 配置 HTTPS
+
+```bash
+# 安装 Certbot
+sudo apt install -y certbot
+
+# 申请证书
+sudo certbot certonly --standalone -d your-domain.com
+
+# 将证书挂载到 Nginx 容器
+# 修改 docker-compose.yml 添加证书挂载
+```

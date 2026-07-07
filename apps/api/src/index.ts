@@ -25,14 +25,14 @@ import { finalizeStyleProfile } from './styleRepair.js'
 /**
  * Express 应用实例
  */
-const app = express()
+const app = express() 
 /**
  * 服务器端口，从环境变量读取或默认 4100
  */
 const port = Number(process.env.PORT ?? 4100)
 
 /**
- * 配置中间件：CORS、JSON 解析、静态资源托管
+ * 配置中间件：CORS、JSON 解析、静态资源托管（映射）
  */
 app.use(cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173' }))
 app.use(express.json({ limit: '2mb' }))
